@@ -1,11 +1,16 @@
-import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   Badge, Button, Card, Col, Flex, Input, InputNumber, Modal, Row, Segmented, Select, Spin, Tooltip, Typography,
   type GetRef,
 } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
+import { Autocomplete, TextField, ThemeProvider, createTheme } from '@mui/material'
+import createCache from '@emotion/cache'
+import { CacheProvider } from '@emotion/react'
+import rtlPlugin from 'stylis-plugin-rtl'
 import { collection, onSnapshot } from 'firebase/firestore'
+import { useThemeMode } from '@/context/ThemeModeContext'
 import HelpButton from '@/components/common/HelpButton'
 import DateInput from '@/components/common/DateInput'
 import ResponsiveTable from '@/components/common/ResponsiveTable'
@@ -80,6 +85,24 @@ const FieldLabel = ({ icon: Icon, children }: { icon: LucideIcon; children: Reac
   </Flex>
 )
 
+/** Compact label-and-input-on-one-line row — the label sits in a fixed-width
+ *  column so a stack of these lines up, instead of each field taking two
+ *  lines (label above, input below). */
+const FieldRow = ({ icon: Icon, label, width = 108, children }: { icon: LucideIcon; label: string; width?: number; children: ReactNode }) => (
+  <Flex align="center" gap={8}>
+    <Flex align="center" gap={5} style={{ width, flexShrink: 0 }}>
+      <Icon size={12} color="#000" />
+      <Text style={{ fontSize: 11.5, fontWeight: 700, color: '#000' }}>{label}</Text>
+    </Flex>
+    <div style={{ flex: 1, minWidth: 0 }}>{children}</div>
+  </Flex>
+)
+
+// MUI's Autocomplete is used (alongside antd elsewhere on this page) for the petty
+// cash expense form's select fields, matching JournalEntryFormPage's pattern — it
+// needs its own RTL emotion cache since antd doesn't provide MUI's styling context.
+const rtlCache = createCache({ key: 'mui-pettycash-rtl', stylisPlugins: [rtlPlugin] })
+
 /** Pressing Enter in a dialog field advances focus to the next field instead of doing
  *  nothing — mirrors Tab, since these dialogs have no submit-on-Enter form semantics.
  *  Skips textareas (Enter inserts a newline) and antd Select's search input (Enter picks
@@ -132,6 +155,14 @@ export default function PettyCashPage() {
   const { user } = useAuth()
   const { partyEnabled } = useAppSettings()
   const { isMobile } = useResponsive()
+  const { mode } = useThemeMode()
+  const muiTheme = useMemo(() => createTheme({
+    direction: 'rtl',
+    palette: { mode },
+    typography: { fontFamily: '"Tajawal", sans-serif' },
+    shape: { borderRadius: 10 },
+    components: { MuiAutocomplete: { defaultProps: { size: 'small' } } },
+  }), [mode])
   const [cashAccount, setCashAccount] = useState<Account | null>(null)
   const [bankAccount, setBankAccount] = useState<Account | null>(null)
   const [accounts, setAccounts]       = useState<Account[]>([])
@@ -387,6 +418,11 @@ export default function PettyCashPage() {
 
   const contraAccounts  = accounts
   const hasSourceAccount = !!bankAccount || !!cashAccount
+
+  // MUI Autocomplete option lists for the expense form's select fields
+  const partyOptions = parties.map(p => ({ value: p.id, label: p.name }))
+  const contraAccountOptions = contraAccounts.map(a => ({ value: a.id, label: `${a.code} — ${a.name}` }))
+  const cashBankOptions = [bankAccount, cashAccount].filter((a): a is Account => !!a).map(a => ({ value: a.id, label: a.name }))
 
   const openExpenseDialog = () => {
     setExpenseForm({
@@ -1245,12 +1281,14 @@ export default function PettyCashPage() {
       )}
 
       {/* ── Expense Dialog ── */}
+      <CacheProvider value={rtlCache}>
+      <ThemeProvider theme={muiTheme}>
       <Modal
         open={expenseOpen}
         onCancel={() => { setExpenseOpen(false); setEditingExpenseId(null) }}
         width={640}
         centered
-        styles={{ content: { borderRadius: 16, padding: 0, overflow: 'hidden' }, header: { padding: '14px 18px 0', margin: 0 }, body: { padding: '10px 18px 0' }, footer: { padding: '10px 18px 14px', margin: 0 } }}
+        styles={{ content: { borderRadius: 16, padding: 0, overflow: 'hidden' }, header: { padding: '14px 18px 0', margin: 0 }, body: { padding: '8px 18px 0' }, footer: { padding: '10px 18px 14px', margin: 0 } }}
         title={
           <Flex align="center" justify="space-between" gap={10} style={{ paddingInlineEnd: 28 }}>
             <Flex align="center" gap={8}>
@@ -1286,14 +1324,14 @@ export default function PettyCashPage() {
           <div style={{
             background: 'linear-gradient(180deg, var(--ant-color-error-bg) 0%, var(--ant-color-bg-container) 100%)',
             borderRadius: 12,
-            padding: '12px 16px',
-            marginBottom: 12,
+            padding: '10px 16px',
+            marginBottom: 10,
             textAlign: 'center',
           }}>
             <Text style={{ fontSize: 11, letterSpacing: 0.3, fontWeight: 700, color: '#000' }}>المبلغ</Text>
             <div style={{
-              margin: '2px 0 8px', direction: 'ltr', lineHeight: 1,
-              fontSize: 30, fontWeight: 800, fontVariantNumeric: 'tabular-nums',
+              margin: '2px 0 6px', direction: 'ltr', lineHeight: 1,
+              fontSize: 28, fontWeight: 800, fontVariantNumeric: 'tabular-nums',
               color: (expenseForm.compound ? compoundTotal > 0 : !!expenseForm.amount) ? 'var(--ant-color-error)' : '#000',
             }}>
               {numFmt(expenseForm.compound ? compoundTotal : (expenseForm.amount || 0))}
@@ -1310,65 +1348,74 @@ export default function PettyCashPage() {
             )}
           </div>
 
-          <Row gutter={[12, 10]}>
-            <Col span={24}>
-              <FieldLabel icon={UserRound}>اسم المستفيد</FieldLabel>
-              <Input value={expenseForm.beneficiary_name} onChange={e => setExpenseForm(f => ({ ...f, beneficiary_name: e.target.value }))} />
-            </Col>
+          <Flex vertical gap={6}>
+            <FieldRow icon={UserRound} label="المستفيد">
+              <Input size="medium" value={expenseForm.beneficiary_name} onChange={e => setExpenseForm(f => ({ ...f, beneficiary_name: e.target.value }))} />
+            </FieldRow>
+
             {partyEnabled && (
-              <Col span={24}>
-                <FieldLabel icon={UserRound}>الطرف (اختياري)</FieldLabel>
-                <Select
-                  allowClear
-                  showSearch
-                  style={{ width: '100%' }}
-                  placeholder="اختر عميل / مورد"
-                  value={expenseForm.party?.id}
-                  onChange={v => setExpenseForm(f => ({ ...f, party: parties.find(p => p.id === v) ?? null }))}
-                  options={parties.map(p => ({ value: p.id, label: p.name }))}
-                  filterOption={(input, option) => (option?.label ?? '').toLowerCase().includes(input.toLowerCase())}
+              <FieldRow icon={UserRound} label="الطرف">
+                <Autocomplete
+                  options={partyOptions}
+                  value={expenseForm.party ? partyOptions.find(o => o.value === expenseForm.party!.id) ?? null : null}
+                  getOptionLabel={o => o.label}
+                  isOptionEqualToValue={(o, v) => o.value === v.value}
+                  noOptionsText="لا توجد نتائج"
+                  onChange={(_, v) => setExpenseForm(f => ({ ...f, party: v ? parties.find(p => p.id === v.value) ?? null : null }))}
+                  renderInput={params => <TextField {...params} placeholder="اختياري — عميل / مورد" />}
                 />
-              </Col>
+              </FieldRow>
             )}
-            <Col span={24}>
-              <FieldLabel icon={Boxes}>مركز التكلفة (اختياري)</FieldLabel>
-              <Select
-                allowClear
-                showSearch
-                style={{ width: '100%' }}
-                placeholder="اختر مركز تكلفة"
-                value={expenseForm.costCenter?.id}
-                onChange={v => setExpenseForm(f => ({ ...f, costCenter: costCenters.find(c => c.id === v) ?? null }))}
-                options={costCenters.map(c => ({ value: c.id, label: c.name }))}
-                filterOption={(input, option) => (option?.label ?? '').toLowerCase().includes(input.toLowerCase())}
-              />
-            </Col>
-            <Col span={24}>
-              <Flex align="center" justify="space-between">
-                <FieldLabel icon={Landmark}>{expenseForm.compound ? 'حسابات المصروف' : 'حساب المصروف'}</FieldLabel>
+
+            <div>
+              <Flex align="center" gap={8}>
+                <Flex align="center" gap={5} style={{ width: 108, flexShrink: 0 }}>
+                  <Landmark size={12} color="#000" />
+                  <Text style={{ fontSize: 11.5, fontWeight: 700, color: '#000' }}>
+                    {expenseForm.compound ? 'حسابات المصروف' : 'حساب المصروف'}
+                  </Text>
+                </Flex>
+                {!expenseForm.compound && (
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <Autocomplete
+                      options={contraAccountOptions}
+                      value={expenseForm.contra_account_id ? contraAccountOptions.find(o => o.value === expenseForm.contra_account_id!.id) ?? null : null}
+                      getOptionLabel={o => o.label}
+                      isOptionEqualToValue={(o, v) => o.value === v.value}
+                      getOptionDisabled={o => o.value === expenseForm.source_account_id?.id}
+                      noOptionsText="لا توجد حسابات"
+                      onChange={(_, v) => {
+                        setExpenseForm(f => ({ ...f, contra_account_id: v ? contraAccounts.find(a => a.id === v.value) ?? null : null }))
+                        setTimeout(() => expenseDescriptionRef.current?.focus(), 0)
+                      }}
+                      renderInput={params => <TextField {...params} placeholder="اختر حساباً" />}
+                    />
+                  </div>
+                )}
                 <Button
-                  type="link" size="small" style={{ padding: 0, height: 'auto', fontSize: 11 }}
+                  type="link" size="small" style={{ padding: 0, height: 'auto', fontSize: 11, flexShrink: 0 }}
                   onClick={() => setExpenseForm(f => ({ ...f, compound: !f.compound }))}
                 >
                   {expenseForm.compound ? 'رجوع لحساب واحد' : 'تقسيم على عدة حسابات'}
                 </Button>
               </Flex>
-              {expenseForm.compound ? (
-                <Flex vertical gap={6}>
+              {expenseForm.compound && (
+                <Flex vertical gap={6} style={{ marginTop: 6 }}>
                   {expenseForm.lines.map((line, i) => (
                     <Flex key={i} gap={6} align="center">
-                      <Select
-                        showSearch
-                        style={{ flex: 1 }}
-                        placeholder="اختر حساباً"
-                        value={line.contra_account?.id}
-                        onChange={v => setExpenseForm(f => ({
+                      <Autocomplete
+                        sx={{ flex: 1 }}
+                        options={contraAccountOptions}
+                        value={line.contra_account ? contraAccountOptions.find(o => o.value === line.contra_account!.id) ?? null : null}
+                        getOptionLabel={o => o.label}
+                        isOptionEqualToValue={(o, v) => o.value === v.value}
+                        getOptionDisabled={o => expenseForm.creditLines.some(l => l.source_account?.id === o.value)}
+                        noOptionsText="لا توجد حسابات"
+                        onChange={(_, v) => setExpenseForm(f => ({
                           ...f,
-                          lines: f.lines.map((l, idx) => idx === i ? { ...l, contra_account: contraAccounts.find(a => a.id === v) ?? null } : l),
+                          lines: f.lines.map((l, idx) => idx === i ? { ...l, contra_account: v ? contraAccounts.find(a => a.id === v.value) ?? null : null } : l),
                         }))}
-                        notFoundContent="لا توجد حسابات"
-                        filterOption={(input, option) => (option?.label as string ?? '').toLowerCase().includes(input.toLowerCase())}
-                        options={contraAccounts.map(a => ({ value: a.id, label: `${a.code} — ${a.name}` }))}
+                        renderInput={params => <TextField {...params} placeholder="اختر حساباً" />}
                       />
                       <InputNumber
                         controls={false}
@@ -1395,36 +1442,46 @@ export default function PettyCashPage() {
                     إضافة سطر
                   </Button>
                 </Flex>
-              ) : (
-                <Select
-                  showSearch
-                  style={{ width: '100%' }}
-                  value={expenseForm.contra_account_id?.id}
-                  onChange={v => {
-                    setExpenseForm(f => ({ ...f, contra_account_id: contraAccounts.find(a => a.id === v) ?? null }))
-                    setTimeout(() => expenseDescriptionRef.current?.focus(), 0)
-                  }}
-                  notFoundContent="لا توجد حسابات"
-                  filterOption={(input, option) => (option?.label as string ?? '').toLowerCase().includes(input.toLowerCase())}
-                  options={contraAccounts.map(a => ({ value: a.id, label: `${a.code} — ${a.name}` }))}
-                />
               )}
-            </Col>
-            <Col span={24}>
-              <FieldLabel icon={Landmark}>من حساب</FieldLabel>
-              {expenseForm.compound ? (
-                <Flex vertical gap={6}>
+            </div>
+
+            <div>
+              <Flex align="center" gap={8}>
+                <Flex align="center" gap={5} style={{ width: 108, flexShrink: 0 }}>
+                  <Landmark size={12} color="#000" />
+                  <Text style={{ fontSize: 11.5, fontWeight: 700, color: '#000' }}>من حساب</Text>
+                </Flex>
+                {!expenseForm.compound && (
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <Autocomplete
+                      options={contraAccountOptions}
+                      value={expenseForm.source_account_id ? contraAccountOptions.find(o => o.value === expenseForm.source_account_id!.id) ?? null : null}
+                      getOptionLabel={o => o.label}
+                      isOptionEqualToValue={(o, v) => o.value === v.value}
+                      getOptionDisabled={o => o.value === expenseForm.contra_account_id?.id}
+                      noOptionsText="لا توجد حسابات"
+                      onChange={(_, v) => setExpenseForm(f => ({ ...f, source_account_id: v ? contraAccounts.find(a => a.id === v.value) ?? null : null }))}
+                      renderInput={params => <TextField {...params} placeholder="اختر حساباً" />}
+                    />
+                  </div>
+                )}
+              </Flex>
+              {expenseForm.compound && (
+                <Flex vertical gap={6} style={{ marginTop: 6 }}>
                   {expenseForm.creditLines.map((line, i) => (
                     <Flex key={i} gap={6} align="center">
-                      <Select
-                        style={{ flex: 1 }}
-                        placeholder="اختر حساباً"
-                        value={line.source_account?.id}
-                        onChange={v => setExpenseForm(f => ({
+                      <Autocomplete
+                        sx={{ flex: 1 }}
+                        options={cashBankOptions}
+                        value={line.source_account ? cashBankOptions.find(o => o.value === line.source_account!.id) ?? null : null}
+                        getOptionLabel={o => o.label}
+                        isOptionEqualToValue={(o, v) => o.value === v.value}
+                        getOptionDisabled={o => expenseForm.lines.some(l => l.contra_account?.id === o.value)}
+                        onChange={(_, v) => setExpenseForm(f => ({
                           ...f,
-                          creditLines: f.creditLines.map((l, idx) => idx === i ? { ...l, source_account: [bankAccount, cashAccount].find(a => a?.id === v) ?? null } : l),
+                          creditLines: f.creditLines.map((l, idx) => idx === i ? { ...l, source_account: [bankAccount, cashAccount].find(a => a?.id === v?.value) ?? null } : l),
                         }))}
-                        options={[bankAccount, cashAccount].filter((a): a is Account => !!a).map(a => ({ value: a.id, label: a.name }))}
+                        renderInput={params => <TextField {...params} placeholder="اختر حساباً" />}
                       />
                       <InputNumber
                         controls={false}
@@ -1452,25 +1509,16 @@ export default function PettyCashPage() {
                     إضافة حساب تمويل
                   </Button>
                 </Flex>
-              ) : (
-                <Select
-                  showSearch
-                  style={{ width: '100%' }}
-                  value={expenseForm.source_account_id?.id}
-                  onChange={v => setExpenseForm(f => ({ ...f, source_account_id: contraAccounts.find(a => a.id === v) ?? null }))}
-                  notFoundContent="لا توجد حسابات"
-                  filterOption={(input, option) => (option?.label as string ?? '').toLowerCase().includes(input.toLowerCase())}
-                  options={contraAccounts.map(a => ({ value: a.id, label: `${a.code} — ${a.name}` }))}
-                />
               )}
-            </Col>
-            <Col span={24}>
-              <FieldLabel icon={FileText}>البيان</FieldLabel>
+            </div>
+
+            <FieldRow icon={FileText} label="البيان">
               <Input.TextArea ref={expenseDescriptionRef} rows={2} placeholder="مثال: مواصلات توصيل طرد" value={expenseForm.description} onChange={e => setExpenseForm(f => ({ ...f, description: e.target.value }))} />
-            </Col>
+            </FieldRow>
+
             {!editingExpenseId && (
-              <Col span={24}>
-                <Flex gap={8} align="stretch" style={{ marginBottom: 10 }}>
+              <div>
+                <Flex gap={8} align="stretch">
                   <div
                     className="petty-upload-zone"
                     style={{ flex: 1, display: 'flex', alignItems: 'center', gap: 8, padding: '8px 12px', cursor: 'pointer', minWidth: 0 }}
@@ -1495,11 +1543,13 @@ export default function PettyCashPage() {
                   onChange={e => setExpenseForm(f => ({ ...f, document: e.target.files?.[0] ?? null }))} />
                 <input ref={expenseCameraInputRef} type="file" hidden accept="image/*" capture="environment"
                   onChange={e => setExpenseForm(f => ({ ...f, document: e.target.files?.[0] ?? null }))} />
-              </Col>
+              </div>
             )}
-          </Row>
+          </Flex>
         </div>
       </Modal>
+      </ThemeProvider>
+      </CacheProvider>
 
       {/* ── Receipt Dialog ── */}
       <Modal
