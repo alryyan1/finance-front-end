@@ -106,6 +106,7 @@ export default function SettingsPage() {
     petty_cash_manager_whatsapp_phone: '',
     petty_cash_auditor_user_id: null,
     petty_cash_finance_manager_user_id: null,
+    petty_cash_require_manager_first: false,
     petty_cash_notify_on_create: true,
     firebase_collection_name: '',
   })
@@ -622,6 +623,25 @@ export default function SettingsPage() {
                   filterOption={(input, option) => (option?.label as string ?? '').toLowerCase().includes(input.toLowerCase())}
                   options={users.map(u => ({ value: u.id, label: u.name }))}
                 />
+              </div>
+
+              {/* Sequential approval: manager (المدير العام) must approve first */}
+              <div style={{ padding: 20, border: '1px solid var(--ant-color-border-secondary)', borderRadius: 10, background: 'var(--ant-color-fill-alter)' }}>
+                <Flex align="center" justify="space-between" gap={16} wrap="wrap">
+                  <Flex align="center" gap={8}>
+                    <Lock size={15} color={SECTION_COLOR.approval} />
+                    <div>
+                      <Text style={{ fontWeight: 700, display: 'block' }}>اعتماد تسلسلي</Text>
+                      <Text type="secondary" style={{ fontSize: 12 }}>
+                        لا يُسمح للمراجع أو المدير المالي بالاعتماد قبل اعتماد المدير العام
+                      </Text>
+                    </div>
+                  </Flex>
+                  <Switch
+                    checked={pettyCashApproval.petty_cash_require_manager_first}
+                    onChange={checked => setPettyCashApproval(p => ({ ...p, petty_cash_require_manager_first: checked }))}
+                  />
+                </Flex>
               </div>
 
               {/* WhatsApp auto-notify on creation */}

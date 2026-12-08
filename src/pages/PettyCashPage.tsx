@@ -146,10 +146,11 @@ export default function PettyCashPage() {
   const [loading, setLoading]         = useState(true)
 
   // Approval designation (who is allowed to approve)
-  const [approvalSettings, setApprovalSettings] = useState<{ managerUserId: number | null; auditorUserId: number | null; financeManagerUserId: number | null }>({
+  const [approvalSettings, setApprovalSettings] = useState<{ managerUserId: number | null; auditorUserId: number | null; financeManagerUserId: number | null; requireManagerFirst: boolean }>({
     managerUserId: null,
     auditorUserId: null,
     financeManagerUserId: null,
+    requireManagerFirst: false,
   })
   // Firestore tenant collection petty cash approvals are mirrored under — falls back to
   // the same default ("jawda") the backend uses when the setting hasn't been configured.
@@ -301,6 +302,7 @@ export default function PettyCashPage() {
         managerUserId: s.petty_cash_manager_user_id,
         auditorUserId: s.petty_cash_auditor_user_id,
         financeManagerUserId: s.petty_cash_finance_manager_user_id,
+        requireManagerFirst: s.petty_cash_require_manager_first,
       })
       setFirestoreCollectionName(s.firebase_collection_name || 'jawda')
     })
@@ -862,16 +864,23 @@ export default function PettyCashPage() {
               background: t.finance_manager_approved_at ? 'var(--ant-color-success)' : 'var(--ant-color-warning)',
             }} />
           </Tooltip>
-          {isFinanceManager && (
-            <Tooltip title={t.finance_manager_approved_at ? 'تم الاعتماد' : 'اعتماد نهائي (المدير المالي) — يُنشئ القيد المحاسبي'}>
-              <Button size="small"
-                onClick={() => handleApproveFinanceManager(t)}
-                disabled={approvingFinanceManager === t.id || !!t.finance_manager_approved_at}
-              >
-                {approvingFinanceManager === t.id ? <Spin size="small" /> : 'اعتماد'}
-              </Button>
-            </Tooltip>
-          )}
+          {isFinanceManager && (() => {
+            const blockedByManager = approvalSettings.requireManagerFirst && !t.manager_approved_at
+            return (
+              <Tooltip title={
+                t.finance_manager_approved_at ? 'تم الاعتماد'
+                  : blockedByManager ? 'بانتظار اعتماد المدير العام أولاً'
+                  : 'اعتماد نهائي (المدير المالي) — يُنشئ القيد المحاسبي'
+              }>
+                <Button size="small"
+                  onClick={() => handleApproveFinanceManager(t)}
+                  disabled={approvingFinanceManager === t.id || !!t.finance_manager_approved_at || blockedByManager}
+                >
+                  {approvingFinanceManager === t.id ? <Spin size="small" /> : 'اعتماد'}
+                </Button>
+              </Tooltip>
+            )
+          })()}
         </Flex>
       ),
     },
@@ -885,16 +894,23 @@ export default function PettyCashPage() {
               background: t.auditor_approved_at ? 'var(--ant-color-success)' : 'var(--ant-color-warning)',
             }} />
           </Tooltip>
-          {isAuditor && (
-            <Tooltip title={t.auditor_approved_at ? 'تم التدقيق' : 'تدقيق المصروف'}>
-              <Button size="small"
-                onClick={() => handleApproveAuditor(t)}
-                disabled={approvingAuditor === t.id || !!t.auditor_approved_at}
-              >
-                {approvingAuditor === t.id ? <Spin size="small" /> : 'تدقيق'}
-              </Button>
-            </Tooltip>
-          )}
+          {isAuditor && (() => {
+            const blockedByManager = approvalSettings.requireManagerFirst && !t.manager_approved_at
+            return (
+              <Tooltip title={
+                t.auditor_approved_at ? 'تم التدقيق'
+                  : blockedByManager ? 'بانتظار اعتماد المدير العام أولاً'
+                  : 'تدقيق المصروف'
+              }>
+                <Button size="small"
+                  onClick={() => handleApproveAuditor(t)}
+                  disabled={approvingAuditor === t.id || !!t.auditor_approved_at || blockedByManager}
+                >
+                  {approvingAuditor === t.id ? <Spin size="small" /> : 'تدقيق'}
+                </Button>
+              </Tooltip>
+            )
+          })()}
           {isAuditor ? (
             <Tooltip title={t.auditor_comment ? `ملاحظة التدقيق: ${t.auditor_comment}` : 'إضافة ملاحظة تدقيق'}>
               <Button
